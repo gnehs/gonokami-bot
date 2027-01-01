@@ -1,11 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
-import type { ChatSummary, MeResult } from "../../src/lib/api-types.ts";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ChatSummary } from "../../src/lib/api-types.ts";
+import { retroYear } from "../../src/lib/retro.ts";
+import { taipeiParts } from "../../src/lib/time.ts";
 import { call } from "./api.ts";
 import { Polls } from "./Polls.tsx";
 import { Queue } from "./Queue.tsx";
 import { Retro } from "./Retro.tsx";
 import { useSlideToSelectTab } from "./gestures.ts";
-import { Empty, ErrorView, Spinner, useRemote } from "./ui.tsx";
+import { useRemote } from "./remote.ts";
+import { haptic, openedFromGroup } from "./telegram.ts";
+import { Empty, ErrorView, Spinner } from "./ui.tsx";
 
 type Tab = "polls" | "queue" | "retro";
 
@@ -18,68 +22,91 @@ const ICONS: Record<Tab, ReactNode> = {
 
 const chatLabel = (chat: ChatSummary, userId: number) => (chat.id === userId ? "私訊" : chat.title);
 
-export function App() {
-  const me = useRemote(() => call("me", {}), "me");
-  if (me.loading) return <div className="pt-[var(--safe-top)]"><Spinner /></div>;
-  if (me.error) return <div className="pt-[var(--safe-top)]"><ErrorView error={me.error} onRetry={me.reload} /></div>;
-  return <Shell me={me.data!} />;
+/** A group's button promises poll records; otherwise whoever opens this while the shop is calling wants the board. */
+function firstTab(): Tab {
+  const { weekday, minuteOfDay } = taipeiParts(Date.now());
+  const shopOpen = [5, 6, 0].includes(weekday) && minuteOfDay >= 10 * 60 && minuteOfDay < 22 * 60;
+  return shopOpen && !openedFromGroup() ? "queue" : "polls";
 }
 
-function Shell({ me }: { me: MeResult }) {
-  const [tab, setTab] = useState<Tab>("polls");
-  const [visited, setVisited] = useState<Set<Tab>>(new Set(["polls"]));
-  const [chatId, setChatId] = useState<number | null>(me.startChatId ?? me.chats[0]?.id ?? null);
+export function App() {
+  const me = useRemote(() => call("me", {}), "me");
+  const [tab, setTab] = useState<Tab>(firstTab);
+  const [visited, setVisited] = useState<Set<Tab>>(new Set([tab]));
+  const [pickedChat, setPickedChat] = useState<number | null>(null);
 
-  useEffect(() => setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))), [tab]);
+  const scrolls = useRef<Partial<Record<Tab, number>>>({});
+  const select = (next: Tab) => {
+    if (next === tab) {
+      scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    scrolls.current[tab] = scrollY;
+    haptic("select");
+    setVisited((v) => new Set(v).add(next));
+    setTab(next);
+  };
+  // The tabs share the page's scroll; each gets its own place back.
+  useLayoutEffect(() => {
+    scrollTo({ top: scrolls.current[tab] ?? 0, behavior: "instant" });
+  }, [tab]);
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "polls", label: "投票紀錄" },
     { id: "queue", label: "叫號" },
-    ...(me.retroYear !== null ? [{ id: "retro" as const, label: "年度回顧" }] : []),
+    { id: "polls", label: "投票紀錄" },
+    ...(retroYear(Date.now()) !== null ? [{ id: "retro" as const, label: "年度回顧" }] : []),
   ];
   const activeIndex = tabs.findIndex((t) => t.id === tab);
-  const slide = useSlideToSelectTab<HTMLDivElement>(activeIndex, (index) => setTab(tabs[index].id));
+  const slide = useSlideToSelectTab<HTMLDivElement>(activeIndex, (index) => select(tabs[index].id));
+
+  const chats = me.data?.chats ?? [];
+  const chat = chats.find((c) => c.id === (pickedChat ?? me.data?.startChatId)) ?? chats[0];
   const needsChat = tab !== "queue";
-  const showChats = needsChat && me.chats.length > 0;
+  const showChats = needsChat && chats.length > 1;
 
   return (
     <div className="mx-auto max-w-xl">
       {showChats && (
-        <nav aria-label="切換群組" className="sticky top-0 z-10 bg-bg" style={{ paddingTop: "var(--safe-top)" }}>
-          <div className="overflow-x-auto px-4 py-3 [scrollbar-width:none]">
-            <div className="inline-flex gap-0.5 rounded-full bg-fill p-[3px]">
-              {me.chats.map((chat) => (
-                <button
-                  key={chat.id}
-                  type="button"
-                  aria-pressed={chat.id === chatId}
-                  onClick={() => setChatId(chat.id)}
-                  className="segment max-w-[12rem] shrink-0 truncate rounded-full px-4 py-[7px] text-[15px] font-semibold"
-                >
-                  {chatLabel(chat, me.user.id)}
-                </button>
-              ))}
-            </div>
-          </div>
-        </nav>
+        <ChatPicker
+          chats={chats}
+          selected={chat.id}
+          userId={me.data!.user.id}
+          onSelect={(id) => {
+            scrolls.current = { queue: scrolls.current.queue };
+            scrollTo(0, 0);
+            haptic("select");
+            setPickedChat(id);
+          }}
+        />
       )}
 
       <main
         className="px-4"
         style={{
-          paddingTop: showChats ? "0.25rem" : "calc(var(--safe-top) + 0.75rem)",
+          paddingTop: showChats ? 0 : "calc(var(--safe-top) + 0.5rem)",
           paddingBottom: "calc(6.5rem + var(--safe-bottom))",
         }}
       >
-        {needsChat && chatId === null ? (
+        <Pane active={tab === "queue"} show={visited.has("queue")}>
+          <Queue active={tab === "queue"} />
+        </Pane>
+        {needsChat && me.loading && <Spinner />}
+        {needsChat && me.error && <ErrorView error={me.error} onRetry={me.reload} />}
+        {needsChat && me.data && !chat && (
           <Empty bear="hello" title="還沒有可以看的群組">
             先把榮勾絲揪拉進五之神群組，或是私訊他一下，這裡就會有東西了。
           </Empty>
-        ) : (
+        )}
+        {me.data && chat && (
           <>
-            <Pane active={tab === "polls"} show={visited.has("polls")}>{chatId !== null && <Polls chatId={chatId} userName={me.user.name} />}</Pane>
-            <Pane active={tab === "queue"} show={visited.has("queue")}><Queue /></Pane>
-            {me.retroYear !== null && <Pane active={tab === "retro"} show={visited.has("retro")}>{chatId !== null && <div className="mt-3"><Retro chatId={chatId} title={chatLabel(me.chats.find((c) => c.id === chatId)!, me.user.id)} /></div>}</Pane>}
+            <Pane active={tab === "polls"} show={visited.has("polls")}>
+              <Polls key={chat.id} chatId={chat.id} userName={me.data.user.name} active={tab === "polls"} />
+            </Pane>
+            <Pane active={tab === "retro"} show={visited.has("retro")}>
+              <div className="mt-1">
+                <Retro chatId={chat.id} title={chatLabel(chat, me.data.user.id)} />
+              </div>
+            </Pane>
           </>
         )}
       </main>
@@ -109,7 +136,7 @@ function Shell({ me }: { me: MeResult }) {
                 key={t.id}
                 type="button"
                 aria-current={active ? "page" : undefined}
-                onClick={() => setTab(t.id)}
+                onClick={() => select(t.id)}
                 className="relative flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-semibold"
                 style={{ color: active ? "var(--accent)" : "var(--fg)" }}
               >
@@ -123,6 +150,33 @@ function Shell({ me }: { me: MeResult }) {
         </div>
       </nav>
     </div>
+  );
+}
+
+function ChatPicker({ chats, selected, userId, onSelect }: { chats: ChatSummary[]; selected: number; userId: number; onSelect: (id: number) => void }) {
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [selected]);
+  return (
+    <nav aria-label="切換群組" className="sticky top-0 z-10 bg-bg" style={{ paddingTop: "var(--safe-top)" }}>
+      <div className="overflow-x-auto px-4 py-2 [scrollbar-width:none]">
+        <div className="inline-flex gap-0.5 rounded-full bg-fill p-[3px]">
+          {chats.map((chat) => (
+            <button
+              key={chat.id}
+              ref={chat.id === selected ? current : undefined}
+              type="button"
+              aria-pressed={chat.id === selected}
+              onClick={() => chat.id !== selected && onSelect(chat.id)}
+              className="segment min-h-[38px] max-w-[12rem] shrink-0 truncate rounded-full px-4 text-[15px] font-semibold"
+            >
+              {chatLabel(chat, userId)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </nav>
   );
 }
 

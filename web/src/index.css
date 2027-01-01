@@ -5,34 +5,28 @@
   --color-card: var(--card);
   --color-fg: var(--fg);
   --color-hint: var(--hint);
-  --color-soft: var(--soft);
   --color-fill: var(--fill);
-  --color-thumb: var(--thumb);
   --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
-  --color-line: var(--line);
+  --color-accent-plate: var(--accent-plate);
   --color-danger: var(--danger);
   --color-up: var(--up);
-  --color-down: var(--down);
 }
 
-/* Wallet-like palette, independent of --tg-theme-* so the look is the same in every Telegram theme. */
+/* Neutral grays plus one pink, independent of --tg-theme-* so the look is the same in every Telegram theme.
+   Pink comes in three strengths: --accent for text, --accent-plate under white text, --accent-vivid for lines and marks. */
 :root {
   --bg: #efeff4;
   --card: #ffffff;
   --fg: #000000;
-  --hint: #8a8a8e;
-  --soft: #c7c7cc;
+  --hint: #66666b;
   --fill: #e3e3e8;
   --thumb: #ffffff;
   --line: #d8d8dc;
-  --accent: #ff4fa0;
-  --accent-fg: #ffffff;
-  --up: #2fb84f;
-  --down: #ff3b30;
-  --danger: #ff3b30;
-  --icon-from: #ff86c4;
-  --icon-to: #ff4fa0;
+  --accent: #cf1f6c;
+  --accent-plate: #dc2876;
+  --accent-vivid: #ff4fa0;
+  --up: #1d7f37;
+  --danger: #c4281e;
   --glass: color-mix(in srgb, #ffffff 84%, transparent);
   --glass-edge: color-mix(in srgb, #ffffff 80%, transparent);
   --shadow: 0 8px 28px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
@@ -49,16 +43,13 @@
   --bg: #000000;
   --card: #1c1c1e;
   --fg: #ffffff;
-  --hint: #8e8e93;
-  --soft: #48484a;
+  --hint: #a1a1a6;
   --fill: #2c2c2e;
   --thumb: #5a5a5e;
   --line: #38383a;
+  --accent: #ff7ab9;
   --up: #30d158;
-  --down: #ff453a;
-  --danger: #ff453a;
-  --icon-from: #ff7ab9;
-  --icon-to: #ec3c8b;
+  --danger: #ff6961;
   --glass: color-mix(in srgb, #1c1c1e 84%, transparent);
   --glass-edge: color-mix(in srgb, #ffffff 12%, transparent);
   --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
@@ -95,10 +86,6 @@ button,
   -webkit-user-select: none;
 }
 
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
-
 /* Wallet sets its balances in SF Pro Rounded. */
 .num {
   font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -113,12 +100,22 @@ button,
   transform: scale(0.97);
 }
 
-.icon-bubble {
-  background: linear-gradient(160deg, var(--icon-from), var(--icon-to));
-  color: #ffffff;
+.initial {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent-vivid) 16%, var(--card));
 }
-/* Emoji carry their own colors; a neutral plate keeps them from fighting the accent. */
-.icon-bubble-soft {
+
+/* The page header's bear: its lower part is behind the next block, which therefore needs a z-index. */
+.bear-behind {
+  flex-shrink: 0;
+  margin: -8px 4px -34px 0;
+}
+/* This one lies down, so it rests on the edge instead of standing behind it. */
+.bear-behind[data-pose="sleep"] {
+  margin-bottom: -20px;
+}
+
+.skeleton {
   background: var(--fill);
 }
 
@@ -129,23 +126,6 @@ button,
   transition: background-color 120ms ease;
 }
 .row-tap:active {
-  background: var(--fill);
-}
-
-.pill-up {
-  color: var(--up);
-  background: color-mix(in srgb, var(--up) 14%, var(--card));
-}
-.pill-down {
-  color: var(--down);
-  background: color-mix(in srgb, var(--down) 14%, var(--card));
-}
-.chip {
-  color: var(--fg);
-  background: var(--fill);
-}
-.pill-neutral {
-  color: var(--hint);
   background: var(--fill);
 }
 
@@ -169,7 +149,31 @@ button,
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: transparent;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* A whole page that slides in over the list, like a pushed screen. */
 .sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+  color: var(--fg);
+  background: var(--bg);
+  outline: none;
   transition: transform 340ms var(--ease-drawer);
   /* Marks the page's edge while a swipe-back reveals the list underneath. */
   box-shadow: -8px 0 24px rgb(0 0 0 / 12%);

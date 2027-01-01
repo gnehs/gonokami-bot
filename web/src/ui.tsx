@@ -1,41 +1,31 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ApiError } from "./api.ts";
+import { useState, type ReactNode } from "react";
+import type { ApiError } from "./api.ts";
 
-export type Remote<T> = { data: T | null; error: ApiError | null; loading: boolean; reload: () => void };
-
-/** Runs `load` whenever `key` changes; stale responses from a previous key are dropped. */
-export function useRemote<T>(load: () => Promise<T>, key: string): Remote<T> {
-  const [state, setState] = useState<{ data: T | null; error: ApiError | null; loading: boolean }>({
-    data: null,
-    error: null,
-    loading: true,
-  });
-  const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setState({ data: null, error: null, loading: true });
-    load().then(
-      (data) => live && setState({ data, error: null, loading: false }),
-      (error) => live && setState({ data: null, error: toApiError(error), loading: false })
-    );
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, nonce]);
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { ...state, reload };
+/** A page's first line, with the bear standing behind whatever comes right below it. */
+export function PageHeader({ title, bear, children }: { title: string; bear: BearPose; children: ReactNode }) {
+  return (
+    <header className="flex items-end gap-2 px-1 pt-3">
+      <div className="min-w-0 flex-1 pb-4">
+        <h1 className="break-words text-[28px] font-bold leading-tight">{title}</h1>
+        <p className="mt-1 text-balance text-[15px] leading-snug text-hint">{children}</p>
+      </div>
+      <span className="bear-behind" data-pose={bear}>
+        <Bear pose={bear} size={124} />
+      </span>
+    </header>
+  );
 }
 
-export function toApiError(error: unknown): ApiError {
-  return error instanceof ApiError ? error : new ApiError(error instanceof Error ? error.message : "出了點問題");
+/** A still block holding the place of content on its way. */
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden="true" className={`skeleton ${className}`} />;
 }
 
 export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-7">
       <div className="mb-2 flex items-baseline justify-between gap-3 px-4">
-        <h2 className="text-[17px] font-semibold text-hint">{title}</h2>
+        <h2 className="text-[17px] font-semibold">{title}</h2>
         {aside && <div className="shrink-0 text-[15px] text-hint">{aside}</div>}
       </div>
       {children}
@@ -48,56 +38,26 @@ export function Group({ children, className = "" }: { children: ReactNode; class
   return <div className={`overflow-hidden rounded-[22px] bg-card ${className}`}>{children}</div>;
 }
 
-export function IconBubble({
-  children,
-  size = 40,
-  tone = "accent",
-}: {
-  children: ReactNode;
-  size?: number;
-  tone?: "accent" | "soft";
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`${tone === "soft" ? "icon-bubble-soft" : "icon-bubble"} flex shrink-0 items-center justify-center rounded-full font-semibold`}
-      style={{ width: size, height: size, fontSize: size * 0.5 }}
-    >
-      {children}
-    </span>
-  );
-}
-
 type RowProps = {
-  icon?: ReactNode;
+  icon: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
   value?: ReactNode;
-  detail?: ReactNode;
-  footer?: ReactNode;
   onClick?: () => void;
 };
 
 /** A grouped-list row; consecutive rows get a hairline that starts past the icon. */
-export function Row({ icon, title, subtitle, value, detail, footer, onClick }: RowProps) {
+export function Row({ icon, title, subtitle, value, onClick }: RowProps) {
   const body = (
     <>
-      {icon && <span className="mr-3">{icon}</span>}
-      {/* The footer sits under both columns, so it gets the row's full width and the value stays beside the title. */}
-      <span className="row-body flex min-h-[62px] min-w-0 flex-1 flex-col justify-center py-2.5 mr-4">
+      <span className="mr-3">{icon}</span>
+      <span className="row-body mr-4 flex min-h-[64px] min-w-0 flex-1 flex-col justify-center py-2.5">
         <span className="flex items-center gap-3">
-          <span className="min-w-0 flex-1">
-            <span className="block break-words text-[17px] font-medium leading-snug">{title}</span>
-            {subtitle && <span className="mt-0.5 block truncate text-[15px] leading-snug text-hint">{subtitle}</span>}
-          </span>
-          {(value !== undefined || detail) && (
-            <span className="shrink-0 text-right">
-              {value !== undefined && <span className="num block text-[17px] font-semibold leading-snug">{value}</span>}
-              {detail && <span className="mt-0.5 block text-[15px] leading-snug">{detail}</span>}
-            </span>
-          )}
+          <span className="min-w-0 flex-1 break-words text-[17px] font-medium leading-snug">{title}</span>
+          {value !== undefined && <span className="num shrink-0 text-[17px] font-semibold leading-snug">{value}</span>}
         </span>
-        {footer}
+        {/* Under both columns, so a long line gets the row's full width. */}
+        {subtitle && <span className="mt-0.5 block break-words text-[15px] leading-snug text-hint">{subtitle}</span>}
       </span>
     </>
   );
@@ -108,15 +68,6 @@ export function Row({ icon, title, subtitle, value, detail, footer, onClick }: R
   ) : (
     <div className="row flex w-full items-center pl-4">{body}</div>
   );
-}
-
-export function Pill({ tone, children }: { tone: "up" | "down" | "neutral"; children: ReactNode }) {
-  return <span className={`pill-${tone} num inline-flex items-center gap-0.5 rounded-lg px-2 py-0.5 text-[15px] font-semibold`}>{children}</span>;
-}
-
-/** Tinted so it reads against the card in both schemes; callers pass only non-zero counts. */
-export function Chip({ children }: { children: ReactNode }) {
-  return <span className="chip inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[13px] font-medium leading-none">{children}</span>;
 }
 
 export function Spinner({ label = "載入中…" }: { label?: string }) {
@@ -188,7 +139,7 @@ export function ErrorView({ error, onRetry }: { error: ApiError; onRetry?: () =>
     <Empty bear="confused" title="哎呀，出了點狀況">
       <p>{error.message}</p>
       {onRetry && (
-        <button type="button" onClick={onRetry} className="press mt-5 rounded-full bg-accent px-7 py-3 text-[17px] font-semibold text-accent-fg">
+        <button type="button" onClick={onRetry} className="press mt-5 rounded-full bg-accent-plate px-7 py-3 text-[17px] font-semibold text-white">
           再試一次
         </button>
       )}
@@ -196,9 +147,19 @@ export function ErrorView({ error, onRetry }: { error: ApiError; onRetry?: () =>
   );
 }
 
-/** A profile photo, or the name's first character on the accent plate when there is none. */
+/** A profile photo, or the name's first character on a plain plate when there is none. */
 export function Avatar({ name, photo, size = 40 }: { name: string; photo: string | null | undefined; size?: number }) {
-  if (!photo) return <IconBubble size={size}>{Array.from(name)[0] ?? "?"}</IconBubble>;
+  if (!photo) {
+    return (
+      <span
+        aria-hidden="true"
+        className="initial flex shrink-0 items-center justify-center rounded-full font-semibold"
+        style={{ width: size, height: size, fontSize: size * 0.46 }}
+      >
+        {Array.from(name)[0] ?? "?"}
+      </span>
+    );
+  }
   return (
     <img
       src={photo}

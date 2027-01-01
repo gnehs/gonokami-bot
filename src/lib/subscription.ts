@@ -34,6 +34,14 @@ export function isBetweenSessions(changedAt: number, now: number): boolean {
   return now - changedAt >= SESSION_IDLE_MS;
 }
 
+export type Admission = "thisSession" | "nextSession" | "passed";
+
+/** Which session a number would be waiting for if it were subscribed now; "passed" cannot be subscribed. */
+export function admit(target: number, reading: { number: number; changedAt: number }, now: number): Admission {
+  if (target > reading.number) return "thisSession";
+  return isBetweenSessions(reading.changedAt, now) ? "nextSession" : "passed";
+}
+
 /** Still showing the number the board passed before the reset it waits for, so no call time can be predicted yet. */
 export function awaitsReset(sub: SubscriptionState, current: number): boolean {
   return sub.waitsForReset && current >= sub.targetNumber;
@@ -64,4 +72,15 @@ export function subscriptionOutcome(
     if (previous && sub.createdAt < previous[previous.length - 1].observedAt) return "sessionOver";
   }
   return current >= sub.targetNumber ? "reached" : null;
+}
+
+/** "over" counts for no session any more: it expired, or its session ended before reaching it. */
+export type Standing = "thisSession" | "nextSession" | "called" | "over";
+
+/** Where a number stands right now, for showing it; the same rules decide when the bot announces or drops it. */
+export function standing(sub: SubscriptionState, sessions: Observation[][], current: number, now: number): Standing {
+  const outcome = subscriptionOutcome(sub, sessions, current, now);
+  if (outcome === "reached") return "called";
+  if (outcome !== null) return "over";
+  return awaitsReset(sub, current) ? "nextSession" : "thisSession";
 }

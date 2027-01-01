@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent } from "react";
+import { useRef, type MouseEvent, type PointerEvent } from "react";
 
 // Ported from BlingBook's useSwipeBack and useSlideToSelectTab, without the motion dependency:
 // the finger drives an inline transform, and letting go hands back to the element's CSS transition.
@@ -112,6 +112,7 @@ type SlideState = { pointerId: number; startX: number; startY: number; sliding: 
 export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, onCommit: (index: number) => void) {
   const ref = useRef<T>(null);
   const gesture = useRef<SlideState | null>(null);
+  const slid = useRef(false);
 
   const parts = () => {
     const bar = ref.current;
@@ -142,6 +143,7 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
   };
 
   const onPointerDown = (event: PointerEvent<T>) => {
+    slid.current = false;
     if (!event.isPrimary || event.button !== 0) return;
     gesture.current = {
       pointerId: event.pointerId,
@@ -183,6 +185,7 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     if (!state || state.pointerId !== event.pointerId) return;
     gesture.current = null;
     if (!state.sliding) return;
+    slid.current = true;
     const index = nearestIndex(parts().tabs, event.clientX);
     placeIndicator(index === -1 ? activeIndex : index, true);
     if (index !== -1 && index !== activeIndex) onCommit(index);
@@ -195,5 +198,11 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     if (state.sliding) placeIndicator(activeIndex, true);
   };
 
-  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } };
+  // A slide already chose its tab; the click some browsers still send after it must not press one too.
+  const onClickCapture = (event: MouseEvent<T>) => {
+    if (slid.current) event.stopPropagation();
+    slid.current = false;
+  };
+
+  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture } };
 }

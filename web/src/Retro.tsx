@@ -2,7 +2,8 @@ import { useId, type ReactNode } from "react";
 import type { ChatRetro, RetroResult } from "../../src/lib/api-types.ts";
 import { call } from "./api.ts";
 import { formatDate, formatDayKey, formatMinuteOfDay } from "./format.ts";
-import { Empty, ErrorView, Spinner, useRemote } from "./ui.tsx";
+import { useRemote } from "./remote.ts";
+import { Empty, ErrorView, Spinner } from "./ui.tsx";
 import "./retro.css";
 
 const TOPPING_GRAYS = ["#262626", "#8a8a8a", "#c9c9c6", "#4f4f4f", "#adadaa", "#6b6b6b"];

@@ -1,6 +1,5 @@
 import type { MeResult } from "../lib/api-types.ts";
 import { requireUser, type EndpointContext } from "../lib/guard.ts";
-import { retroYear } from "../lib/retro.ts";
 import { canView, rememberUser, viewableChats } from "../lib/store.ts";
 
 export default async function (_input: object, ctx: EndpointContext): Promise<MeResult> {
@@ -16,6 +15,5 @@ export default async function (_input: object, ctx: EndpointContext): Promise<Me
     user: { id: user.id, name: user.first_name },
     chats: await viewableChats(user),
     startChatId,
-    retroYear: retroYear(Date.now()),
   };
 }

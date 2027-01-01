@@ -23,11 +23,14 @@ export function formatDateTime(ms: number): string {
   return `${y}/${m}/${d} (${weekdayLabel(new Date(Date.UTC(y, m - 1, d)).getUTCDay())}) ${formatTime(ms)}`;
 }
 
-/** "2026/11/5 14:56", for list rows where the weekday would crowd out the rest. */
-export function formatShortDateTime(ms: number): string {
+/** The day of the month and its weekday, for rows already grouped under their month. */
+export function formatDay(ms: number): { day: number; weekday: string } {
   const [y, m, d] = dayKey(ms).split("-").map(Number);
-  return `${y}/${m}/${d} ${formatTime(ms)}`;
+  return { day: d, weekday: weekdayLabel(new Date(Date.UTC(y, m - 1, d)).getUTCDay()) };
 }
+
+/** "今天 08:48 發起", or the full date for a poll left open from another day. */
+export const formatPosted = (ms: number) => `${isToday(ms) ? `今天 ${formatTime(ms)}` : formatDateTime(ms)} 發起`;
 
 /** "2026 年 11 月", for grouping records by month. */
 export function formatMonth(ms: number): string {

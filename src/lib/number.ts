@@ -1,11 +1,11 @@
-import { db, api, BotApiError } from "sdk";
+import { db, api, BotApiError, EndpointError } from "sdk";
 import { and, eq, sql } from "sdk/db";
 import { subscriptions } from "../schema.ts";
 import { parseTargetNumber, type QueueReading } from "./queue.ts";
 import { predictWait, type Model } from "./predict.ts";
 import { loadModel, predictCallTime, readQueue, todaySessions } from "./store.ts";
-import { mention, type CallbackQuery, type Message } from "./telegram.ts";
-import { awaitsReset, isBetweenSessions, mayRemind, SOON_MS, subscriptionOutcome, type Outcome, type SubscriptionState } from "./subscription.ts";
+import { mention, type CallbackQuery, type Message, type User } from "./telegram.ts";
+import { admit, awaitsReset, mayRemind, SOON_MS, subscriptionOutcome, type Admission, type Outcome, type SubscriptionState } from "./subscription.ts";
 import { formatClock } from "./time.ts";
 import {
   cancelGoneText,
@@ -116,27 +116,43 @@ export async function handleNumberCommand(message: Message, arg: string | undefi
   if (target === null) {
     return reply(message, `${text}\n${invalidNumberText()}`);
   }
-  const waitsForReset = target <= reading.number;
-  if (waitsForReset && !isBetweenSessions(reading.changedAt, Date.now())) {
+  const admission = admit(target, reading, Date.now());
+  if (admission === "passed") {
     return reply(message, `${text}\n${passedText(target)}`);
   }
+  await subscribe({ chatId: message.chat.id, user: from, target, admission, reading }, (body, extra) => reply(message, body, extra));
+}
 
-  if (existing) {
-    await deleteSubscription(existing);
-    await clearButton(existing.chatId, existing.messageId);
-    text += `\n${changedText(existing.targetNumber, target)}`;
-  } else if (!waitsForReset) {
-    text += `\n${subscribedText(target)}`;
-  }
-  if (waitsForReset) {
-    text += `\n${waitsForResetText(reading.number, target)}`;
-  }
+type Request = {
+  chatId: number;
+  user: User;
+  target: number;
+  admission: Exclude<Admission, "passed">;
+  reading: QueueReading;
+};
+
+/**
+ * Confirms in the chat, then stores the subscription, replacing the one this person already had there.
+ * Sending first means a chat the bot cannot write to never ends up with a subscription nobody hears from.
+ */
+async function subscribe(
+  { chatId, user, target, admission, reading }: Request,
+  send: (text: string, extra: Record<string, unknown>) => Promise<{ message_id: number }>
+) {
+  const existing = await findSubscription(chatId, user.id);
+  const waitsForReset = admission === "nextSession";
+
+  let text = currentNumberText(reading.number);
+  if (existing) text += `\n${changedText(existing.targetNumber, target)}`;
+  else if (!waitsForReset) text += `\n${subscribedText(target)}`;
+  if (waitsForReset) text += `\n${waitsForResetText(reading.number, target)}`;
   text += await predictionLine(reading, target);
-  const sent = await reply(message, text, { reply_markup: cancelMarkup(from.id) });
+
+  const sent = await send(text, { reply_markup: cancelMarkup(user.id) });
   const row = {
-    chatId: message.chat.id,
-    userId: from.id,
-    firstName: from.first_name,
+    chatId,
+    userId: user.id,
+    firstName: user.first_name,
     targetNumber: target,
     messageId: sent.message_id,
     createdAt: Date.now(),
@@ -147,6 +163,33 @@ export async function handleNumberCommand(message: Message, arg: string | undefi
     .insert(subscriptions)
     .values(row)
     .onConflictDoUpdate({ target: [subscriptions.chatId, subscriptions.userId], set: row });
+  if (existing) await clearButton(chatId, existing.messageId);
+}
+
+/** The Mini App's subscribe button: the bot confirms, and later announces the number, in the private chat. */
+export async function subscribePrivately(user: User, target: number) {
+  const reading = await readQueue();
+  if (!reading) throw new EndpointError("看板現在連不上，等等再試", { code: "BOARD_UNREACHABLE" });
+  const admission = admit(target, reading, Date.now());
+  if (admission === "passed") throw new EndpointError(`${target} 號已經叫過了`, { code: "PASSED" });
+  try {
+    await subscribe({ chatId: user.id, user, target, admission, reading }, (text, extra) =>
+      api.sendMessage({ chat_id: user.id, text, parse_mode: "HTML", ...extra })
+    );
+  } catch (error) {
+    // 403: never started the bot, or blocked it. 400 "chat not found": never met it at all.
+    const unwritable = error instanceof BotApiError && (error.code === 403 || /chat not found/i.test(error.description));
+    if (!unwritable) throw error;
+    throw new EndpointError("榮勾絲揪還不能私訊你，先去跟他打聲招呼", { code: "CANNOT_MESSAGE" });
+  }
+}
+
+/** Cancels this person's own subscription in one chat; a subscription already gone counts as cancelled. */
+export async function unsubscribe(chatId: number, userId: number) {
+  const sub = await findSubscription(chatId, userId);
+  if (!sub) return;
+  await deleteSubscription(sub);
+  await clearButton(chatId, sub.messageId);
 }
 
 export async function handleCancelNumber(query: CallbackQuery, ownerId: number) {

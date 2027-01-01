@@ -1,4 +1,4 @@
-import type { Avatar, MeResult, PollsResult, QueueResult, RetroResult } from "../../src/lib/api-types.ts";
+import type { Avatar, Lookup, MeResult, PollsResult, QueueResult, RetroResult } from "../../src/lib/api-types.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -9,10 +9,16 @@ export class ApiError extends Error {
   }
 }
 
+export function toApiError(error: unknown): ApiError {
+  return error instanceof ApiError ? error : new ApiError(error instanceof Error ? error.message : "出了點問題");
+}
+
 export type Endpoints = {
   me: { input: Record<string, never>; result: MeResult };
   polls: { input: { chatId: number; before?: number }; result: PollsResult };
-  queue: { input: { target?: string }; result: QueueResult };
+  queue: { input: { lookup?: Lookup }; result: QueueResult };
+  subscribe: { input: { target: string }; result: { ok: true } };
+  unsubscribe: { input: { chatId: number }; result: { ok: true } };
   retro: { input: { chatId: number }; result: RetroResult };
   avatars: { input: { chatId: number; userIds: number[] }; result: Avatar[] };
 };

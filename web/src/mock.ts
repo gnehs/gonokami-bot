@@ -1,4 +1,4 @@
-import type { ChatRetro, ChatSummary, MeResult, PollSummary, PollsResult, QueueResult, RetroResult } from "../../src/lib/api-types.ts";
+import type { ChatRetro, ChatSummary, Lookup, MeResult, NumberStatus, PollSummary, PollsResult, QueueResult, RetroResult } from "../../src/lib/api-types.ts";
 import { ApiError, type Endpoints } from "./api.ts";
 
 const USER_ID = 1001;
@@ -123,29 +123,50 @@ function retroFor(chatId: number): ChatRetro {
   };
 }
 
-function queueFor(target: string | undefined): QueueResult {
-  const now = Date.now();
-  const points: [number, number][] = [];
-  let number = 1001;
-  for (let minute = 630; minute <= 860; minute += 6) {
-    points.push([number, minute]);
-    number += 1 + Math.floor(rand() * 3);
+// ?board=opening|break|closed|offline shows the page's other states; by default the board calls a number every 20 s.
+const BOARD = new URLSearchParams(location.search).get("board") ?? "calling";
+const MINUTE = 60_000;
+const START = Date.now();
+const SESSION: { number: number; at: number }[] = [];
+for (let number = 1001, at = START - 190 * MINUTE; at <= START - 4 * MINUTE; at += 6 * MINUTE) {
+  SESSION.push({ number, at });
+  number += 1 + Math.floor(rand() * 3);
+}
+const LAST = SESSION[SESSION.length - 1];
+let subscribed: { chatId: number; targetNumber: number }[] = [{ chatId: CHATS[1].id, targetNumber: LAST.number + 12 }];
+
+function boardNow(): { number: number; changedAt: number } | null {
+  // ?flaky drops the shop's board on every other 30 s.
+  if (new URLSearchParams(location.search).has("flaky") && Math.floor((Date.now() - START) / 30_000) % 2 === 1) return null;
+  switch (BOARD) {
+    case "offline": return null;
+    case "opening": return { number: 1000, changedAt: START - 20 * MINUTE };
+    case "break": return { number: LAST.number, changedAt: START - 50 * MINUTE };
+    case "closed": return { number: LAST.number, changedAt: START - 3 * DAY };
   }
-  const current = points[points.length - 1][0];
-  const eta = (n: number) => {
-    const wait = Math.max(0, n - current) * 3.4 * 60_000;
-    return { likely: now + wait, earliest: now + wait * 0.7, latest: now + wait * 1.6 };
+  const calls = Math.floor((Date.now() - START) / 20_000);
+  return calls ? { number: LAST.number + calls, changedAt: START + calls * 20_000 } : { number: LAST.number, changedAt: LAST.at };
+}
+
+function queueFor(lookup: Lookup | undefined): QueueResult {
+  const now = Date.now();
+  const reading = boardNow();
+  const minuteOfDay = (at: number) => (at / MINUTE + 8 * 60) % 1440;
+  const shift = BOARD === "break" ? 46 * MINUTE : 0;
+  const today = BOARD === "calling" || BOARD === "break" ? SESSION.map(({ number, at }): [number, number] => [number, minuteOfDay(at - shift)]) : [];
+  if (BOARD === "calling" && reading && reading.number > LAST.number) today.push([reading.number, minuteOfDay(reading.changedAt)]);
+  const statusOf = (target: number): NumberStatus => {
+    if (!reading) return { target, standing: "thisSession", predicted: null };
+    if (target <= reading.number) return { target, standing: BOARD === "break" ? "nextSession" : "called", predicted: null };
+    const wait = (target - reading.number) * 2.9 * MINUTE;
+    return { target, standing: "thisSession", predicted: { likely: now + wait, earliest: now + wait * 0.7, latest: now + wait * 1.5 } };
   };
-  const t = target && /^\d{4}$/.test(target) && +target >= 1001 && +target <= 1200 ? +target : null;
   return {
-    reading: { number: current, changedAt: now - 4 * 60_000 },
-    today: points,
-    prediction: t ? { target: t, ...eta(t) } : null,
+    reading,
+    today,
+    lookup: lookup ? statusOf(lookup.target) : null,
     accuracy: { sampleCount: 1280, dayCount: 43, medianAbsErrorMinutes: 6.4, within10MinutesRate: 0.82 },
-    subscriptions: [
-      { chatTitle: CHATS[1].title, targetNumber: current + 12, waitsForReset: false, predicted: eta(current + 12) },
-      { chatTitle: "私訊", targetNumber: current + 40, waitsForReset: false, predicted: eta(current + 40) },
-    ],
+    subscriptions: subscribed.map(({ chatId, targetNumber }) => ({ ...statusOf(targetNumber), chatId, chatTitle: CHATS.find((c) => c.id === chatId)!.title })),
   };
 }
 
@@ -163,7 +184,7 @@ const delay = <T>(value: () => T, ms = 350) =>
 export function mockCall<N extends keyof Endpoints>(name: N, input: Endpoints[N]["input"]): Promise<unknown> {
   switch (name) {
     case "me":
-      return delay<MeResult>(() => ({ user: { id: USER_ID, name: "榮勾絲揪" }, chats: CHATS, startChatId: CHATS[1].id, retroYear: 2026 }));
+      return delay<MeResult>(() => ({ user: { id: USER_ID, name: "榮勾絲揪" }, chats: CHATS, startChatId: CHATS[1].id }));
     case "polls": {
       const { chatId, before } = input as Endpoints["polls"]["input"];
       return delay<PollsResult>(() => {
@@ -173,7 +194,20 @@ export function mockCall<N extends keyof Endpoints>(name: N, input: Endpoints[N]
       });
     }
     case "queue":
-      return delay<QueueResult>(() => queueFor((input as Endpoints["queue"]["input"]).target));
+      return delay<QueueResult>(() => queueFor((input as Endpoints["queue"]["input"]).lookup));
+    case "subscribe":
+      return delay(() => {
+        if (new URLSearchParams(location.search).has("noDm")) throw new ApiError("榮勾絲揪還不能私訊你，先去跟他打聲招呼", "CANNOT_MESSAGE");
+        const { target } = input as Endpoints["subscribe"]["input"];
+        subscribed = [...subscribed.filter((s) => s.chatId !== USER_ID), { chatId: USER_ID, targetNumber: Number(target) }];
+        return { ok: true };
+      });
+    case "unsubscribe":
+      return delay(() => {
+        const { chatId } = input as Endpoints["unsubscribe"]["input"];
+        subscribed = subscribed.filter((s) => s.chatId !== chatId);
+        return { ok: true };
+      });
     case "avatars": {
       const { chatId, userIds } = input as Endpoints["avatars"]["input"];
       return delay<Endpoints["avatars"]["result"]>(() => {

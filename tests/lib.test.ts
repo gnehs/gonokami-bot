@@ -4,7 +4,7 @@ import { buildDay, buildModel, buildSessions, callingSegments, historyBefore, pr
 import { BYE_OPTIONS, detectKind, parseOption, tallyOptions, tallyVoter } from "../src/lib/poll.ts";
 import { buildChatRetro, retroYear } from "../src/lib/retro.ts";
 import { parseQueueResponse, parseTargetNumber } from "../src/lib/queue.ts";
-import { isBetweenSessions, mayRemind, subscriptionOutcome, type SubscriptionState } from "../src/lib/subscription.ts";
+import { admit, isBetweenSessions, mayRemind, standing, subscriptionOutcome, type SubscriptionState } from "../src/lib/subscription.ts";
 import { formatClock, taipeiParts } from "../src/lib/time.ts";
 import { toBase64 } from "../src/lib/base64.ts";
 import * as voice from "../src/lib/voice.ts";
@@ -292,4 +292,29 @@ test("every bot line mixes its clauses into a well-formed sentence that keeps it
     }
     assert.ok(seen.size >= 3, `${name} has only ${seen.size} variants`);
   }
+});
+
+test("a number the board has passed can be subscribed only once the session has gone quiet", () => {
+  const now = at("2026-11-06", "13:00");
+  const live = { number: 1050, changedAt: now - 5 * 60_000 };
+  const idle = { number: 1050, changedAt: now - 40 * 60_000 };
+  assert.equal(admit(1051, live, now), "thisSession");
+  assert.equal(admit(1050, live, now), "passed");
+  assert.equal(admit(1050, idle, now), "nextSession");
+  assert.equal(admit(1051, idle, now), "thisSession");
+});
+
+test("a number stands by the session it was taken in, not by how it compares with the board", () => {
+  const day = "2026-11-06";
+  const lunch = steadyDay(day, 2, "11:30", 50);
+  const dinner = [{ observedAt: at(day, "16:40"), number: 1000 }, ...steadyDay(day, 2, "17:00", 30)];
+  const atLunch = { targetNumber: 1030, createdAt: at(day, "12:00"), waitsForReset: false };
+  assert.equal(standing(atLunch, [lunch], 1020, at(day, "12:10")), "thisSession");
+  assert.equal(standing(atLunch, [lunch], 1050, at(day, "14:10")), "called");
+  assert.equal(standing(atLunch, [lunch, dinner], 1002, at(day, "16:55")), "over");
+
+  const forDinner = { targetNumber: 1020, createdAt: at(day, "14:30"), waitsForReset: true };
+  assert.equal(standing(forDinner, [lunch], 1050, at(day, "14:40")), "nextSession");
+  assert.equal(standing(forDinner, [lunch, dinner], 1010, at(day, "17:20")), "thisSession");
+  assert.equal(standing(forDinner, [lunch, dinner], 1020, at(day, "17:40")), "called");
 });

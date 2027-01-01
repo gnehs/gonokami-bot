@@ -2,7 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import "./index.css";
-import { syncTheme } from "./theme.ts";
+import "./paper.css";
+import { syncTheme } from "./telegram.ts";
 
 const webApp = window.Telegram?.WebApp;
 webApp?.ready();

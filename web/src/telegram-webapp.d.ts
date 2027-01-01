@@ -2,6 +2,7 @@ type ServerlessError = { message: string; type?: string; parameters?: { code?: s
 
 interface TelegramWebApp {
   initData: string;
+  initDataUnsafe?: { start_param?: string };
   colorScheme: "light" | "dark";
   ready(): void;
   expand(): void;
@@ -10,6 +11,11 @@ interface TelegramWebApp {
   setBackgroundColor(color: string): void;
   disableVerticalSwipes(): void;
   onEvent(event: "themeChanged", handler: () => void): void;
+  requestWriteAccess(callback: (granted: boolean) => void): void;
+  HapticFeedback: {
+    selectionChanged(): void;
+    notificationOccurred(type: "success" | "warning" | "error"): void;
+  };
   BackButton: {
     show(): void;
     hide(): void;

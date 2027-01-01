@@ -31,3 +31,21 @@ export function nativeBackButton() {
   const webApp = window.Telegram?.WebApp;
   return webApp?.initData && webApp.isVersionAtLeast("6.1") ? webApp.BackButton : null;
 }
+
+/** A light tick for choices, a success buzz for something finished; silent outside Telegram. */
+export function haptic(kind: "select" | "success") {
+  const webApp = window.Telegram?.WebApp;
+  if (!webApp?.initData || !webApp.isVersionAtLeast("6.1")) return;
+  if (kind === "select") webApp.HapticFeedback.selectionChanged();
+  else webApp.HapticFeedback.notificationOccurred("success");
+}
+
+/** Asks whether the bot may message this person privately; false when refused or not askable here. */
+export function askToMessage(): Promise<boolean> {
+  const webApp = window.Telegram?.WebApp;
+  if (!webApp?.initData || !webApp.isVersionAtLeast("6.9")) return Promise.resolve(false);
+  return new Promise((resolve) => webApp.requestWriteAccess(resolve));
+}
+
+/** Set when the app was opened from a group's "投票紀錄" button; the server re-checks membership before using it. */
+export const openedFromGroup = () => /^c\d+$/.test(window.Telegram?.WebApp?.initDataUnsafe?.start_param ?? "");
