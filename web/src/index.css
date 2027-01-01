@@ -152,8 +152,8 @@ button,
   transition: transform 280ms var(--ease-drawer);
 }
 /* At rest a nearly solid plate, so the pink label keeps its contrast whatever scrolls behind the bar.
-   Held, it clears into a lens and lifts past the bar's edge. It is its own layer because a slide turns
-   off the capsule's transition. */
+   Held, it clears into a lens and lifts past the bar on every side, at the end tabs too. It is its own
+   layer because a slide turns off the capsule's transition. */
 .tab-capsule::before {
   content: "";
   position: absolute;
@@ -166,7 +166,7 @@ button,
 [data-held] > .tab-capsule::before {
   background: var(--lens);
   box-shadow: var(--glass-rim), 0 6px 18px rgb(0 0 0 / 0.16);
-  transform: scale(1.12, 1.32);
+  transform: scale(1.19, 1.32);
   transition-duration: 160ms;
 }
 
