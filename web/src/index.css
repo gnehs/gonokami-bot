@@ -27,8 +27,12 @@
   --accent-vivid: #ff4fa0;
   --up: #1d7f37;
   --danger: #c4281e;
-  --glass: color-mix(in srgb, #ffffff 84%, transparent);
-  --glass-edge: color-mix(in srgb, #ffffff 80%, transparent);
+  --glass: rgb(255 255 255 / 0.5);
+  /* A touch darker than the page, so the white plate shows on white cards. */
+  --glass-filter: blur(14px) saturate(190%) brightness(0.93);
+  --glass-rim: inset 1px 1.5px 1px -0.5px #ffffff, inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.8), inset 0 0 10px rgb(255 255 255 / 0.5), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  --plate: rgb(255 255 255 / 0.88);
+  --lens: rgb(255 255 255 / 0.25);
   --shadow: 0 8px 28px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
   --safe-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
@@ -50,8 +54,12 @@
   --accent: #ff7ab9;
   --up: #30d158;
   --danger: #ff6961;
-  --glass: color-mix(in srgb, #1c1c1e 84%, transparent);
-  --glass-edge: color-mix(in srgb, #ffffff 12%, transparent);
+  --glass: rgb(44 44 46 / 0.5);
+  /* Dimmed, so white labels stay readable over the pale paper tickets. */
+  --glass-filter: blur(14px) saturate(190%) brightness(0.6);
+  --glass-rim: inset 1px 1.5px 1px -0.5px rgb(255 255 255 / 0.5), inset -1px -1px 1px -0.5px rgb(255 255 255 / 0.25), inset 0 0 10px rgb(255 255 255 / 0.06), 0 0 0 0.5px rgb(0 0 0 / 0.4);
+  --plate: rgb(56 56 58 / 0.94);
+  --lens: rgb(255 255 255 / 0.1);
   --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
@@ -131,14 +139,35 @@ button,
 
 .glass {
   background: var(--glass);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: var(--shadow), inset 0 0 0 0.5px var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim), var(--shadow);
+}
+/* Glass swells under a finger instead of sinking. */
+.press.glass:active {
+  transform: scale(1.08);
 }
 
 .tab-capsule {
-  background: color-mix(in srgb, var(--fg) 7%, transparent);
   transition: transform 280ms var(--ease-drawer);
+}
+/* At rest a nearly solid plate, so the pink label keeps its contrast whatever scrolls behind the bar.
+   Held, it clears into a lens and lifts past the bar's edge. It is its own layer because a slide turns
+   off the capsule's transition. */
+.tab-capsule::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--plate);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
+  transition: transform 380ms var(--ease-out), background-color 380ms ease, box-shadow 380ms ease;
+}
+[data-held] > .tab-capsule::before {
+  background: var(--lens);
+  box-shadow: var(--glass-rim), 0 6px 18px rgb(0 0 0 / 0.16);
+  transform: scale(1.12, 1.32);
+  transition-duration: 160ms;
 }
 
 .segment {
@@ -209,7 +238,24 @@ dialog::backdrop {
     }
   }
   .tab-capsule,
+  .tab-capsule::before,
   .press {
     transition: none;
+  }
+  .press.glass:active,
+  [data-held] > .tab-capsule::before {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .tab-capsule::before,
+  [data-held] > .tab-capsule::before {
+    background: var(--fill);
   }
 }

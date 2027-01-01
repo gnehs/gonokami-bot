@@ -108,6 +108,7 @@ type SlideState = { pointerId: number; startX: number; startY: number; sliding: 
  * A horizontal drag on a tab bar carries its indicator along with the finger and selects the tab
  * under the finger on release. Tabs are the `button`s inside the bar; the indicator is
  * `[data-slide-indicator]`, positioned by `translateX(index * 100%)` and sized to one tab.
+ * The bar carries `data-held` while a finger is on it.
  */
 export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, onCommit: (index: number) => void) {
   const ref = useRef<T>(null);
@@ -120,6 +121,8 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     const tabs = Array.from(bar?.querySelectorAll<HTMLElement>("button") ?? []);
     return { indicator, tabs };
   };
+
+  const hold = (held: boolean) => ref.current?.toggleAttribute("data-held", held);
 
   const placeIndicator = (index: number, animated: boolean) => {
     const { indicator } = parts();
@@ -152,6 +155,7 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
       sliding: false,
       ignored: parts().tabs.length < 2,
     };
+    hold(true);
   };
 
   const onPointerMove = (event: PointerEvent<T>) => {
@@ -164,6 +168,7 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
       if (Math.abs(dx) < SLIDE_START_PX && Math.abs(dy) < SLIDE_START_PX) return;
       if (Math.abs(dy) > Math.abs(dx)) {
         state.ignored = true;
+        hold(false);
         return;
       }
       state.sliding = true;
@@ -184,6 +189,7 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     const state = gesture.current;
     if (!state || state.pointerId !== event.pointerId) return;
     gesture.current = null;
+    hold(false);
     if (!state.sliding) return;
     slid.current = true;
     const index = nearestIndex(parts().tabs, event.clientX);
@@ -195,7 +201,13 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     const state = gesture.current;
     if (!state || state.pointerId !== event.pointerId) return;
     gesture.current = null;
+    hold(false);
     if (state.sliding) placeIndicator(activeIndex, true);
+  };
+
+  // Until a slide captures the pointer, a mouse can leave and let go elsewhere, where no pointerup reaches the bar.
+  const onPointerLeave = () => {
+    if (!gesture.current?.sliding) hold(false);
   };
 
   // A slide already chose its tab; the click some browsers still send after it must not press one too.
@@ -204,5 +216,5 @@ export function useSlideToSelectTab<T extends HTMLElement>(activeIndex: number, 
     slid.current = false;
   };
 
-  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture } };
+  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onClickCapture } };
 }
